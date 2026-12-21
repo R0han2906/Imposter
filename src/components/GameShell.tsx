@@ -59,6 +59,20 @@ export function GameShell() {
     if (pauseOpen && phase === "DISCUSSION") timerPause();
   }, [pauseOpen, phase, timerPause]);
 
+  // Warn before closing/refreshing during active gameplay
+  useEffect(() => {
+    const shouldWarn = inRound && phase !== "ROUND_RESULTS";
+    if (!shouldWarn) return;
+
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = ""; // Required for Chrome
+    };
+
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [inRound, phase]);
+
   if (!ready) {
     return (
       <div
