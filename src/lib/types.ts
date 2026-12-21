@@ -22,7 +22,6 @@ export interface Player {
   score: number;
   roundsPlayed: number;
   wins: number;
-  correctVotes: number;
 }
 
 export interface WordPair {
@@ -49,35 +48,16 @@ export interface Settings {
   difficulty: Difficulty;
   category: string;
   customTheme: string;
-  timerOverride: number | null;
   mrWhite: boolean;
-  mrWhiteGuess: boolean;
   soundOn: boolean;
   provider: AIProvider;
   apiKey: string;
   aiModel: string;
 }
 
-export interface Timer {
-  total: number;
-  remaining: number;
-  running: boolean;
-  endsAt: number | null;
-}
-
-export interface VoteRecord {
-  stage: 1 | 2;
-  votes: Record<string, string>;
-  tally: Record<string, number>;
-  eliminatedId: string | null;
-  tie: boolean;
-  candidates: string[];
-}
-
 export interface Elimination {
   playerId: string;
   role: Role;
-  voterIds: string[];
 }
 
 export interface RoundOutcome {
@@ -86,7 +66,6 @@ export interface RoundOutcome {
   byGuess: boolean;
   guess: string | null;
   scoreDeltas: Record<string, number>;
-  correctVoteIds: string[];
 }
 
 export interface RoundState {
@@ -97,17 +76,14 @@ export interface RoundState {
   roles: Record<string, Role>;
   aliveIds: string[];
   revealCursor: number;
-  timer: Timer;
-  voteStage: 1 | 2;
-  candidates: string[];
-  voterCursor: number;
-  votes: Record<string, string>;
-  voteHistory: VoteRecord[];
+  /** The civilian randomly chosen to speak first. Never an imposter. */
+  starterId: string;
+  starterAcknowledged: boolean;
   eliminations: Elimination[];
-  lastVote: VoteRecord | null;
-  guessPlayerId: string | null;
+  /** Imposter-team members allowed one shared guess once they are all found. */
+  guesserIds: string[];
   passTarget: string | null;
-  passNext: "REVEAL" | "VOTING" | null;
+  passNext: "REVEAL" | null;
   outcome: RoundOutcome | null;
   scoresAwarded: boolean;
   notice: string | null;

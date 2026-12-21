@@ -1,50 +1,34 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
-import { Check, Lock, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeft, Check, Gavel, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { Button, Eyebrow, cx } from "./ui";
 import { useGameStore } from "@/lib/gameStore";
 import { isTypingTarget } from "@/lib/keys";
 import { DIFFICULTY_META } from "@/lib/wordBank";
 
 /**
- * Private ballot for one voter. Shows only valid suspects (never the voter),
- * never shows tallies, and never shows who voted for whom.
+ * Group vote: the whole table discusses and picks one suspect together.
+ * There are no individual ballots, tallies, or tie-breakers — one shared choice.
  */
-function VotingGridInner({ voterId, voteStage }: { voterId: string; voteStage?: number }) {
+export function GroupVoteScreen() {
   const round = useGameStore((s) => s.round);
-  const castVote = useGameStore((s) => s.castVote);
   const players = useGameStore((s) => s.players);
+  const groupVote = useGameStore((s) => s.groupVote);
+  const cancelVote = useGameStore((s) => s.cancelVote);
 
-  const options = useMemo(
-    () => (round ? round.candidates.filter((id) => id !== voterId && round.aliveIds.includes(id)) : []),
-    [round, voterId],
-  );
-  const nameOf = (id: string | undefined) => players.find((p) => p.id === id)?.name ?? "";
-  const voterName = nameOf(voterId);
+  const aliveIds = round?.aliveIds ?? [];
+  const nameOf = (id: string) => players.find((p) => p.id === id)?.name ?? "";
 
   const [selected, setSelected] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const confirmingRef = useRef(false);
+  confirmingRef.current = confirming;
   const selectedRef = useRef<string | null>(null);
-  const optionsRef = useRef(options);
-  
-  useEffect(() => {
-    confirmingRef.current = confirming;
-  }, [confirming]);
-  
-  useEffect(() => {
-    selectedRef.current = selected;
-  }, [selected]);
-  
-  useEffect(() => {
-    optionsRef.current = options;
-  }, [options]);
-
-  const pick = useCallback((id: string) => {
-    setSelected(id);
-  }, []);
+  selectedRef.current = selected;
+  const optionsRef = useRef(aliveIds);
+  optionsRef.current = aliveIds;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -54,7 +38,7 @@ function VotingGridInner({ voterId, voteStage }: { voterId: string; voteStage?: 
         const option = list[Number(e.key) - 1];
         if (option) {
           e.preventDefault();
-          pick(option);
+          setSelected(option);
         }
         return;
       }
@@ -62,10 +46,10 @@ function VotingGridInner({ voterId, voteStage }: { voterId: string; voteStage?: 
       const current = selectedRef.current ? list.indexOf(selectedRef.current) : -1;
       if (e.key === "ArrowRight" || e.key === "ArrowDown") {
         e.preventDefault();
-        pick(list[(current + 1 + list.length) % list.length]);
+        setSelected(list[(current + 1 + list.length) % list.length]);
       } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
         e.preventDefault();
-        pick(list[current <= 0 ? list.length - 1 : current - 1]);
+        setSelected(list[current <= 0 ? list.length - 1 : current - 1]);
       } else if (e.key === "Enter" && selectedRef.current) {
         e.preventDefault();
         setConfirming(true);
@@ -73,40 +57,29 @@ function VotingGridInner({ voterId, voteStage }: { voterId: string; voteStage?: 
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [pick]);
+  }, []);
 
-  if (!round || !voterId) return null;
-
-  const revote = round.voteStage === 2;
-  const level = DIFFICULTY_META[round.difficulty];
-  const hidden = round.difficulty === 4;
+  if (!round) return null;
+  const meta = DIFFICULTY_META[round.difficulty];
 
   return (
     <section className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-7 px-4 pb-10 pt-6 sm:px-8 sm:pt-10">
       <div className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-3">
-          <Eyebrow className="text-lavender">
-            {revote ? "Revote · tied suspects only" : "Secret ballot"} · Round {String(round.number).padStart(2, "0")}
-          </Eyebrow>
-          {hidden && (
-            <span className="border-2 border-signal px-2 py-0.5 font-mono text-[11px] font-bold tracking-[0.08em] text-signal">
-              <Lock size={10} className="mr-1 inline" /> Chaos · tallies hidden
-            </span>
-          )}
+          <Eyebrow className="text-lavender">Group vote · Round {String(round.number).padStart(2, "0")}</Eyebrow>
+          <span className="rounded-[8px] border-2 border-lime px-2 py-0.5 font-mono text-[11px] font-bold tracking-[0.08em] text-lime">
+            {meta.name}
+          </span>
         </div>
-        <h2 className="display display-xl">
-          {voterName},
-          <br />
-          <span className="text-lime">who is it?</span>
-        </h2>
+        <h2 className="display display-xl">Point together.</h2>
         <p className="max-w-xl text-[15px] leading-relaxed text-paper-dim">
-          Vote in private. Nobody sees your choice, and you cannot vote for yourself.
-          {level.name === "CHAOS" ? " Results stay hidden until the tally." : ""}
+          Talk it out, then agree on one suspect. One shared choice — no secret ballots, no ties. Not sure yet? Go back
+          and keep discussing.
         </p>
       </div>
 
       <div role="listbox" aria-label="Suspects" className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">
-        {options.map((id, index) => {
+        {aliveIds.map((id, index) => {
           const isSelected = selected === id;
           return (
             <motion.button
@@ -114,9 +87,9 @@ function VotingGridInner({ voterId, voteStage }: { voterId: string; voteStage?: 
               type="button"
               role="option"
               aria-selected={isSelected}
-              onClick={() => pick(id)}
+              onClick={() => setSelected(id)}
               onDoubleClick={() => {
-                pick(id);
+                setSelected(id);
                 setConfirming(true);
               }}
               whileTap={{ scale: 0.97 }}
@@ -144,7 +117,10 @@ function VotingGridInner({ voterId, voteStage }: { voterId: string; voteStage?: 
         })}
       </div>
 
-      <div className="mt-auto flex flex-col gap-4 border-t-2 border-paper/15 pt-6 sm:flex-row sm:items-center sm:justify-between">
+      <div className="mt-auto flex flex-col gap-3 border-t-2 border-paper/15 pt-6 sm:flex-row sm:items-center sm:justify-between">
+        <Button variant="ghost" size="lg" onClick={cancelVote} className="w-full sm:w-auto">
+          <ArrowLeft size={16} /> Back to discussion
+        </Button>
         <p className="font-mono text-[11px] font-bold uppercase tracking-[0.08em] text-paper-dim">
           1–9 select · ← → move · Enter confirm · Esc pause
         </p>
@@ -153,19 +129,18 @@ function VotingGridInner({ voterId, voteStage }: { voterId: string; voteStage?: 
           size="xl"
           disabled={!selected}
           onClick={() => setConfirming(true)}
-          className="w-full sm:w-auto sm:min-w-[260px]"
+          className="w-full sm:w-auto sm:min-w-[240px]"
         >
-          <Lock size={18} /> Lock in vote
+          <Gavel size={18} /> Vote out
         </Button>
       </div>
 
       <AnimatePresence>
         {confirming && selected && (
-          <VoteConfirmation
+          <GroupVoteConfirm
             targetName={nameOf(selected)}
-            voterName={voterName}
             onCancel={() => setConfirming(false)}
-            onConfirm={() => castVote(selected)}
+            onConfirm={() => groupVote(selected)}
           />
         )}
       </AnimatePresence>
@@ -173,15 +148,13 @@ function VotingGridInner({ voterId, voteStage }: { voterId: string; voteStage?: 
   );
 }
 
-/** Final gate before a vote is locked. Enter confirms, Escape cancels. */
-export function VoteConfirmation({
+/** Final gate before the table's choice is locked. Enter confirms, Escape cancels. */
+function GroupVoteConfirm({
   targetName,
-  voterName,
   onConfirm,
   onCancel,
 }: {
   targetName: string;
-  voterName: string;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
@@ -210,15 +183,15 @@ export function VoteConfirmation({
       <motion.div
         role="dialog"
         aria-modal="true"
-        aria-label="Confirm vote"
+        aria-label="Confirm group vote"
         initial={{ y: 40, opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}
         exit={{ y: 40, opacity: 0 }}
         transition={{ type: "spring", stiffness: 400, damping: 34 }}
         className="panel-paper w-full max-w-md p-6 sm:p-8"
       >
-        <Eyebrow className="text-ink/70">{voterName}, confirm</Eyebrow>
-        <p className="mt-3 text-[16px] leading-snug">Your vote is locked once confirmed. Only you saw it.</p>
+        <Eyebrow className="text-ink/70">The table agreed?</Eyebrow>
+        <p className="mt-3 text-[16px] leading-snug">One shared vote. Once cast, there is no taking it back.</p>
         <p className="display display-lg mt-4">{targetName}</p>
         <div className="mt-7 grid grid-cols-2 gap-3">
           <Button variant="ghost" className="!text-ink !border-ink hover:!bg-ink hover:!text-paper" onClick={onCancel}>
@@ -231,13 +204,4 @@ export function VoteConfirmation({
       </motion.div>
     </motion.div>
   );
-}
-
-export function VotingGrid() {
-  const round = useGameStore((s) => s.round);
-  const voterId = round ? round.aliveIds[round.voterCursor] : undefined;
-  
-  if (!voterId) return null;
-  
-  return <VotingGridInner key={`${voterId}-${round?.voteStage ?? 0}`} voterId={voterId} voteStage={round?.voteStage} />;
 }

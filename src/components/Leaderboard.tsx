@@ -11,14 +11,14 @@ export interface RankedPlayer extends Player {
   rank: number;
 }
 
-/** Sorts by score, then wins, then correct votes. Equal totals share a rank (1, 1, 3). */
+/** Sorts by score, then wins. Equal totals share a rank (1, 1, 3). */
 export function rankPlayers(players: Player[]): RankedPlayer[] {
   const sorted = [...players].sort(
-    (a, b) => b.score - a.score || b.wins - a.wins || b.correctVotes - a.correctVotes || a.name.localeCompare(b.name),
+    (a, b) => b.score - a.score || b.wins - a.wins || a.name.localeCompare(b.name),
   );
   return sorted.map((p, i) => {
     const prev = sorted[i - 1];
-    const same = prev && prev.score === p.score && prev.wins === p.wins && prev.correctVotes === p.correctVotes;
+    const same = prev && prev.score === p.score && prev.wins === p.wins;
     return { ...p, rank: same ? (prev as RankedPlayer).rank : i + 1 };
   });
 }
@@ -33,17 +33,16 @@ export function ScoreCard({ player, featured }: { player: RankedPlayer; featured
           <span className="font-mono text-[12px] font-bold">RANK 01</span>
         </div>
         <span className="display display-lg">{player.name}</span>
-        <div className="grid grid-cols-4 gap-3 border-t-[3px] border-ink pt-4 font-mono">
+        <div className="grid grid-cols-3 gap-3 border-t-[3px] border-ink pt-4 font-mono">
           <Metric label="Score" value={player.score} strong />
           <Metric label="Wins" value={player.wins} />
           <Metric label="Rounds" value={player.roundsPlayed} />
-          <Metric label="Correct" value={player.correctVotes} />
         </div>
       </div>
     );
   }
   return (
-    <div className="grid grid-cols-[52px_1fr_auto] items-center gap-3 rounded-soft border-2 border-paper/25 bg-slate px-3 py-3 transition-colors hover:border-paper/45 sm:grid-cols-[64px_1fr_repeat(4,88px)] sm:gap-4 sm:px-5">
+    <div className="grid grid-cols-[52px_1fr_auto] items-center gap-3 rounded-soft border-2 border-paper/25 bg-slate px-3 py-3 transition-colors hover:border-paper/45 sm:grid-cols-[64px_1fr_repeat(3,88px)] sm:gap-4 sm:px-5">
       <span className="display text-[clamp(24px,6vw,34px)] text-paper-dim tabular-nums">{String(player.rank).padStart(2, "0")}</span>
       <span className="display min-w-0 truncate text-[clamp(20px,5vw,26px)]">{player.name}</span>
       <span className="font-mono text-[22px] font-bold tabular-nums leading-none sm:hidden">{player.score}</span>
@@ -51,12 +50,10 @@ export function ScoreCard({ player, featured }: { player: RankedPlayer; featured
       <span className="col-span-3 flex gap-4 font-mono text-[11px] font-bold text-paper-dim sm:hidden">
         <span>WINS {player.wins}</span>
         <span>ROUNDS {player.roundsPlayed}</span>
-        <span>CORRECT {player.correctVotes}</span>
       </span>
       <span className="hidden sm:contents">
         <Metric label="Wins" value={player.wins} />
         <Metric label="Rounds" value={player.roundsPlayed} />
-        <Metric label="Correct" value={player.correctVotes} />
       </span>
     </div>
   );
@@ -105,13 +102,12 @@ export function Leaderboard() {
 
       {ranked.length > 0 && (
         <div className="flex flex-col gap-2">
-          <div className="hidden grid-cols-[64px_1fr_repeat(4,88px)] gap-4 px-5 font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-paper-dim sm:grid">
+          <div className="hidden grid-cols-[64px_1fr_repeat(3,88px)] gap-4 px-5 font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-paper-dim sm:grid">
             <span>Rank</span>
             <span>Player</span>
             <span className="text-right">Score</span>
             <span>Wins</span>
             <span>Rounds</span>
-            <span>Correct</span>
           </div>
           {rest.map((p) => (
             <ScoreCard key={p.id} player={p} />

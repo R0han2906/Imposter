@@ -1,4 +1,4 @@
-type SoundName = "tap" | "reveal" | "tick" | "elimination" | "victory" | "hide";
+type SoundName = "tap" | "reveal" | "elimination" | "victory" | "hide";
 
 let ctx: AudioContext | null = null;
 
@@ -50,7 +50,6 @@ const PLAYERS: Record<SoundName, (c: AudioContext) => void> = {
     tone(c, { freq: 440, duration: 0.18, type: "sine", gain: 0.16, slideTo: 880 });
     tone(c, { freq: 1320, duration: 0.25, type: "triangle", gain: 0.06, when: 0.08 });
   },
-  tick: (c) => tone(c, { freq: 1900, duration: 0.04, type: "square", gain: 0.05 }),
   elimination: (c) => {
     tone(c, { freq: 220, duration: 0.6, type: "sawtooth", gain: 0.12, slideTo: 55 });
     noiseBurst(c, 0.25, 0.08, 0.05);

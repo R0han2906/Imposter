@@ -39,10 +39,7 @@ export function SecretRevealCard({
   const [revealed, setRevealed] = useState(false);
   const [seen, setSeen] = useState(false);
   const soundRef = useRef(soundOn);
-  
-  useEffect(() => {
-    soundRef.current = soundOn;
-  }, [soundOn]);
+  soundRef.current = soundOn;
 
   const reveal = useCallback(() => {
     setRevealed((was) => {
@@ -103,6 +100,23 @@ export function SecretRevealCard({
   const word = secret.word ?? "No word";
   const longWord = word.length > 11;
 
+  // Role-colored faces. The cover stays identical for everyone; only the holder
+  // ever sees the face, so roles stay private throughout the reveal sequence.
+  const faceTone =
+    secret.role === "civilian" ? "bg-lime" : secret.role === "imposter" ? "bg-signal" : "bg-lavender";
+  const faceShadow =
+    secret.role === "imposter"
+      ? "shadow-[0_8px_0_0_var(--color-ink-deep),0_26px_44px_-24px_rgb(240_100_100/0.45)]"
+      : secret.role === "mrwhite"
+        ? "shadow-[0_8px_0_0_var(--color-ink-deep),0_26px_44px_-24px_rgb(169_155_239/0.4)]"
+        : "shadow-[0_8px_0_0_var(--color-lavender),0_26px_44px_-24px_rgb(0_0_0/0.85)]";
+  const roleLine =
+    secret.role === "civilian"
+      ? "You are a civilian. Describe it — don't say it."
+      : secret.role === "imposter"
+        ? "You are the imposter. Blend in."
+        : "You are Mr. White. No word — listen and bluff.";
+
   return (
     <div className="flex w-full flex-col items-center gap-5 sm:gap-7">
       <div className="flex w-full items-center justify-between gap-3">
@@ -125,7 +139,11 @@ export function SecretRevealCard({
               initial={{ rotateY: -90, opacity: 0 }}
               animate={{ rotateY: 0, opacity: 1 }}
               transition={{ duration: 0.18, ease: "easeOut" }}
-              className="absolute inset-0 flex flex-col justify-between rounded-[26px] border-4 border-ink bg-lime p-6 text-ink shadow-[0_8px_0_0_var(--color-lavender),0_26px_44px_-24px_rgb(0_0_0/0.85)]"
+              className={cx(
+                "absolute inset-0 flex flex-col justify-between rounded-[26px] border-4 border-ink p-6 text-ink",
+                faceTone,
+                faceShadow,
+              )}
             >
               <div className="flex items-center justify-between font-mono text-[10px] font-bold tracking-[0.12em] sm:text-[11px]">
                 <span>ROLE</span>
@@ -146,9 +164,7 @@ export function SecretRevealCard({
               </div>
               <div className="flex flex-col gap-1 font-mono text-[11px] font-bold leading-snug tracking-[0.04em]">
                 {secret.hint && <span>{secret.hint.toUpperCase()}</span>}
-                <span className="text-ink/70">
-                  {isMrWhite ? "You have nothing. Listen, bluff, blend in." : "Describe it. Don't say it."}
-                </span>
+                <span className="text-ink/70">{roleLine}</span>
               </div>
             </motion.div>
           ) : (

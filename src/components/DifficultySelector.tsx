@@ -35,7 +35,7 @@ export function DifficultySelector({ value, onChange }: { value: Difficulty; onC
           >
             <span className="flex items-center justify-between gap-2 font-mono text-[10px] font-bold tracking-[0.1em]">
               {meta.label}
-              <span className={cx("shrink-0 tabular-nums", active ? "text-ink" : "text-paper-dim")}>{meta.timer}s</span>
+              {active && <span className="h-2 w-2 shrink-0 rounded-full bg-ink" aria-hidden />}
             </span>
             <span className="display mt-3 text-[clamp(26px,6vw,34px)]">{meta.name}</span>
             <span className={cx("mt-2 text-[12px] leading-snug", active ? "text-ink/80" : "text-paper-dim")}>

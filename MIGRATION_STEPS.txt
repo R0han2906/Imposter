@@ -1,0 +1,43 @@
+﻿# Migration Plan for Imposter Game Improvements
+# ============================================
+
+## Step 1: Pause Vercel ⏸️
+Go to: https://vercel.com/dashboard
+Find your Imposter project → Settings → General → Pause Deployments
+(This prevents broken deploys during migration)
+
+## Step 2: We're already on backup branch ✅
+Current branch: backup-before-migration
+
+## Step 3: Copy improved files from new code folder
+# Components to copy:
+- DiscussionScreen.tsx (NEW - replaces DiscussionTimer.tsx)
+- GroupVoteScreen.tsx (NEW - replaces VotingGrid.tsx)
+- VerdictScreen.tsx (NEW - replaces ResultsPanel.tsx)
+- SecretRevealCard.tsx (UPDATED - red cards)
+- WordGuess.tsx (UPDATED - team guess)
+- GameShell.tsx (UPDATED - routing)
+- Other updated components
+
+# Lib files to copy:
+- gameStore.ts (MAJOR CHANGES - removed timer, new voting)
+- gameLogic.ts (UPDATED - removed timer functions)
+- types.ts (UPDATED - new Phase types)
+
+## Step 4: Remove database dependencies
+- Delete unused DB files
+- Clean package.json
+
+## Step 5: Test build locally
+npm install
+npm run lint
+npm run typecheck
+npm run build
+
+## Step 6: Commit and push
+git add .
+git commit -m 'Migrate all game improvements'
+git push origin main
+
+## Step 7: Resume Vercel
+Vercel will auto-deploy when you push to main

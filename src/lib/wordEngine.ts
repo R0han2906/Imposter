@@ -1,4 +1,5 @@
 import { CATEGORIES, WORD_BANK } from "./wordBank";
+import { pick } from "./random";
 import type { AIProvider, Difficulty, HistoryEntry, WordBankStats, WordPair } from "./types";
 
 export const MAX_AI_ATTEMPTS = 3;
@@ -59,7 +60,7 @@ export type OfflineSelection =
   | { ok: true; pair: WordPair; notice: string | null }
   | { ok: false; reason: string };
 
-const pickRandom = <T,>(items: T[]): T => items[Math.floor(Math.random() * items.length)];
+const pickRandom = <T,>(items: T[]): T => pick(items);
 
 /**
  * Picks an unused pair for the requested category and difficulty.

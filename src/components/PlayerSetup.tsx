@@ -8,9 +8,7 @@ import { Button, Eyebrow, Segmented, Toggle, cx } from "./ui";
 import {
   MAX_NAME_LENGTH,
   MAX_PLAYERS,
-  TIMER_PRESETS,
   maxImposters,
-  timerFor,
   validateSetup,
 } from "@/lib/gameLogic";
 import { CATEGORIES } from "@/lib/wordBank";
@@ -33,6 +31,8 @@ export function PlayerCard({
   const renamePlayer = useGameStore((s) => s.renamePlayer);
   const [draft, setDraft] = useState(player.name);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => setDraft(player.name), [player.name]);
 
   const commit = () => {
     if (draft.trim() === player.name) return setError(null);
@@ -103,7 +103,6 @@ export function PlayerSetup() {
   const issues = validateSetup(players, settings);
   const max = maxImposters(players.length);
   const stats = bankStats(history, settings.category === "CUSTOM" ? "ALL" : settings.category);
-  const timer = timerFor(settings, settings.difficulty);
 
   const onAdd = (e: FormEvent) => {
     e.preventDefault();
@@ -163,7 +162,6 @@ export function PlayerSetup() {
                 transition={{ duration: 0.18, delay: Math.min(index * 0.03, 0.3) }}
               >
                 <PlayerCard
-                  key={`${player.id}-${player.name}`}
                   player={player}
                   index={index}
                   canRemove={players.length > 0}
@@ -236,13 +234,9 @@ export function PlayerSetup() {
               label="Mr. White mode"
               hint="One imposter gets no word at all. They must bluff from what they hear."
             />
-            <Toggle
-              checked={settings.mrWhiteGuess}
-              disabled={!settings.mrWhite}
-              onChange={(next) => updateSettings({ mrWhiteGuess: next })}
-              label="Mr. White final guess"
-              hint="When Mr. White is voted out, they may guess the civilian word to win."
-            />
+            <p className="mt-1 text-[12px] text-paper-dim">
+              The round ends only when every imposter is found — then they share one final guess.
+            </p>
           </div>
         </div>
 
@@ -284,21 +278,10 @@ export function PlayerSetup() {
           )}
         </div>
 
-        <div className="flex flex-col gap-3">
-          <Eyebrow>Discussion timer</Eyebrow>
-          <Segmented
-            ariaLabel="Discussion timer"
-            value={settings.timerOverride ?? 0}
-            options={[
-              { value: 0, label: "Auto by level" },
-              ...TIMER_PRESETS.map((s) => ({ value: s, label: `${s / 60 >= 1 ? `${s / 60}m` : `${s}s`}` })),
-            ]}
-            onChange={(v) => updateSettings({ timerOverride: v === 0 ? null : v })}
-          />
-          <p className="font-mono text-[12px] text-paper-dim">
-            Discussion lasts <span className="text-paper">{timer}s</span> this round.
-          </p>
-        </div>
+        <p className="text-[13px] leading-relaxed text-paper-dim">
+          No clock — discuss as long as you like, then call a group vote. A civilian opens every round, picked at
+          random by the device.
+        </p>
       </div>
 
       {/* Actions */}

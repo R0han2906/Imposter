@@ -1,24 +1,22 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { ArrowRight, Hand, Vote } from "lucide-react";
+import { ArrowRight, Hand } from "lucide-react";
 import { useEffect } from "react";
 import { Button, Eyebrow } from "./ui";
 import { isTypingTarget } from "@/lib/keys";
 
 /**
- * Neutral handoff screen. It names only the next holder, never their role, and never
- * shows anything that happened before. Enter or Space continues.
+ * Neutral handoff screen before every secret reveal. It names only the next holder,
+ * never their role, and never shows anything that happened before. Enter or Space continues.
  */
 export function PassDeviceScreen({
   name,
   eyebrow,
-  kind,
   onContinue,
 }: {
   name: string;
   eyebrow: string;
-  kind: "reveal" | "vote";
   onContinue: () => void;
 }) {
   useEffect(() => {
@@ -33,11 +31,9 @@ export function PassDeviceScreen({
     return () => window.removeEventListener("keydown", onKey);
   }, [onContinue]);
 
-  const label = kind === "reveal" ? "Start reveal" : "Start vote";
-
   return (
     <motion.section
-      key={`pass-${kind}-${name}`}
+      key={`pass-${name}`}
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
@@ -55,8 +51,7 @@ export function PassDeviceScreen({
 
       <div className="flex flex-col gap-5 rounded-l-2xl border-l-[6px] border-lime pl-5 sm:pl-8">
         <p className="flex items-center gap-2 font-mono text-[12px] font-bold uppercase tracking-[0.12em] text-paper-dim">
-          {kind === "reveal" ? <Hand size={15} /> : <Vote size={15} />}
-          {kind === "reveal" ? "Hand the device to" : "Hand the device to, for a secret vote"}
+          <Hand size={15} /> Hand the device to
         </p>
         <motion.p
           key={name}
@@ -74,7 +69,7 @@ export function PassDeviceScreen({
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
         <Button variant="lime" size="xl" onClick={onContinue} className="w-full sm:w-auto sm:min-w-[260px]">
-          {label} <ArrowRight size={20} />
+          Start reveal <ArrowRight size={20} />
         </Button>
         <span className="font-mono text-[11px] font-bold uppercase tracking-[0.08em] text-paper-dim">
           Press Enter or Space

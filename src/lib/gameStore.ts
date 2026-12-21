@@ -7,14 +7,11 @@ import {
   MAX_PLAYERS,
   assignRoles,
   computeRoundScores,
-  evaluateWinner,
   isGuessCorrect,
   isImposterTeam,
-  tallyVotes,
-  timerFor,
   validateSetup,
 } from "./gameLogic";
-import { DIFFICULTY_META } from "./wordBank";
+import { randomIndex } from "./random";
 import { DEFAULT_API_KEY, generateAIPair, normalizeWord, resolveCategory, selectOfflinePair } from "./wordEngine";
 import type {
   Difficulty,
@@ -25,7 +22,6 @@ import type {
   RoundState,
   SessionState,
   Settings,
-  VoteRecord,
   WordPair,
 } from "./types";
 
@@ -38,9 +34,7 @@ export const DEFAULT_SETTINGS: Settings = {
   difficulty: 1,
   category: "ALL",
   customTheme: "",
-  timerOverride: null,
   mrWhite: false,
-  mrWhiteGuess: true,
   soundOn: true,
   provider: "offline",
   apiKey: DEFAULT_API_KEY,
@@ -84,14 +78,11 @@ export interface GameStore {
   startRound: () => Promise<boolean>;
   beginPass: () => void;
   finishReveal: () => void;
-  timerStart: () => void;
-  timerPause: () => void;
-  timerReset: () => void;
-  timerExpire: () => void;
+  acknowledgeStarter: () => void;
   callVote: () => void;
-  castVote: (targetId: string) => void;
-  startRevote: () => void;
-  continueFromVoteResults: () => void;
+  cancelVote: () => void;
+  groupVote: (targetId: string) => void;
+  continueFromVerdict: () => void;
   submitGuess: (text: string) => void;
 }
 
@@ -104,25 +95,62 @@ function nameError(players: Player[], name: string, exceptId?: string): string |
   return null;
 }
 
-const blankStats = () => ({ score: 0, roundsPlayed: 0, wins: 0, correctVotes: 0 });
+const blankStats = () => ({ score: 0, roundsPlayed: 0, wins: 0 });
+
+/** Drops fields from pre-group-vote save files so old rounds never resume mid-flow. */
+function migratePersisted(raw: unknown): Partial<GameStore> {
+  const s = (raw ?? {}) as Record<string, unknown>;
+  const known = DEFAULT_SETTINGS;
+  const rawSettings = (s.settings ?? {}) as Record<string, unknown>;
+  const settings: Settings = {
+    imposterCount: typeof rawSettings.imposterCount === "number" ? rawSettings.imposterCount : known.imposterCount,
+    difficulty: [1, 2, 3, 4].includes(rawSettings.difficulty as number)
+      ? (rawSettings.difficulty as Difficulty)
+      : known.difficulty,
+    category: typeof rawSettings.category === "string" ? rawSettings.category : known.category,
+    customTheme: typeof rawSettings.customTheme === "string" ? rawSettings.customTheme : known.customTheme,
+    mrWhite: rawSettings.mrWhite === true,
+    soundOn: rawSettings.soundOn !== false,
+    provider: ["offline", "gemini", "openai"].includes(rawSettings.provider as string)
+      ? (rawSettings.provider as Settings["provider"])
+      : known.provider,
+    apiKey: typeof rawSettings.apiKey === "string" ? rawSettings.apiKey : known.apiKey,
+    aiModel: typeof rawSettings.aiModel === "string" ? rawSettings.aiModel : known.aiModel,
+  };
+  const players = Array.isArray(s.players)
+    ? (s.players as Partial<Player>[]).map((p) => ({
+        id: typeof p.id === "string" ? p.id : uid(),
+        name: typeof p.name === "string" ? p.name : "Player",
+        score: typeof p.score === "number" ? p.score : 0,
+        roundsPlayed: typeof p.roundsPlayed === "number" ? p.roundsPlayed : 0,
+        wins: typeof p.wins === "number" ? p.wins : 0,
+      }))
+    : [];
+  let phase = (s.phase as Phase) ?? "HOME";
+  let round = (s.round as (RoundState & { timer?: unknown }) | null) ?? null;
+  if (round && (round.starterId === undefined || round.timer !== undefined)) {
+    // Round was saved by the old voting/timer build; discard it cleanly.
+    round = null;
+    if (phase !== "HOME" && phase !== "SETUP" && phase !== "LEADERBOARD") phase = "HOME";
+  }
+  return {
+    phase,
+    players,
+    settings,
+    history: Array.isArray(s.history) ? (s.history as HistoryEntry[]) : [],
+    session: (s.session as SessionState) ?? EMPTY_SESSION,
+    round,
+  };
+}
 
 export const useGameStore = create<GameStore>()(
   persist(
     (set, get) => {
-      /** Moves into the round's discussion phase with a fresh timer. */
+      /** Moves into the discussion phase. The starter card shows only on first entry. */
       const enterDiscussion = (notice: string | null) => {
         const r = get().round;
         if (!r) return;
-        const total = timerFor(get().settings, r.difficulty);
-        set({
-          phase: "DISCUSSION",
-          round: {
-            ...r,
-            notice,
-            timer: { total, remaining: total, running: false, endsAt: null },
-            lastVote: r.lastVote,
-          },
-        });
+        set({ phase: "DISCUSSION", round: { ...r, notice } });
       };
 
       const finishRound = (winner: "civilians" | "imposters", reason: string, byGuess: boolean, guess: string | null) => {
@@ -132,7 +160,6 @@ export const useGameStore = create<GameStore>()(
           roster: r.roster,
           roles: r.roles,
           aliveIds: r.aliveIds,
-          eliminations: r.eliminations,
           winner,
         });
         const players = get().players.map((p) => {
@@ -142,7 +169,6 @@ export const useGameStore = create<GameStore>()(
             score: p.score + (scores.deltas[p.id] ?? 0),
             roundsPlayed: p.roundsPlayed + 1,
             wins: p.wins + (scores.winnerIds.includes(p.id) ? 1 : 0),
-            correctVotes: p.correctVotes + scores.correctVoteIds.filter((id) => id === p.id).length,
           };
         });
         const outcome: RoundOutcome = {
@@ -151,7 +177,6 @@ export const useGameStore = create<GameStore>()(
           byGuess,
           guess,
           scoreDeltas: scores.deltas,
-          correctVoteIds: scores.correctVoteIds,
         };
         const session = { ...get().session, completedRounds: get().session.completedRounds + 1 };
         let settings = get().settings;
@@ -164,26 +189,31 @@ export const useGameStore = create<GameStore>()(
           session,
           settings,
           phase: "ROUND_RESULTS",
-          round: { ...r, outcome, scoresAwarded: true, timer: { ...r.timer, running: false, endsAt: null } },
+          round: { ...r, outcome, scoresAwarded: true },
         });
       };
 
-      /** After an elimination: check for a winner, otherwise keep discussing. */
+      /**
+       * After an elimination: the game only ends when every imposter is found
+       * (they then share one guess), or when imposters reach parity with civilians.
+       */
       const resolveAfterElimination = () => {
         const r = get().round;
         if (!r) return;
-        const winner = evaluateWinner(r.aliveIds, r.roles);
-        if (winner) {
-          const reason =
-            winner === "civilians"
-              ? "Every imposter has been voted out."
-              : "The imposters now match or outnumber the civilians.";
-          finishRound(winner, reason, false, null);
+        const impAlive = r.aliveIds.filter((id) => isImposterTeam(r.roles[id])).length;
+        const civAlive = r.aliveIds.length - impAlive;
+        if (impAlive === 0) {
+          const guesserIds = r.roster.filter((id) => isImposterTeam(r.roles[id]));
+          set({ phase: "WORD_GUESS", round: { ...r, guesserIds } });
           return;
         }
-        const imposters = r.aliveIds.filter((id) => isImposterTeam(r.roles[id])).length;
-        const civilians = r.aliveIds.length - imposters;
-        enterDiscussion(`${imposters} imposter${imposters === 1 ? "" : "s"} and ${civilians} civilian${civilians === 1 ? "" : "s"} still in play.`);
+        if (impAlive >= civAlive) {
+          finishRound("imposters", "The imposters now match or outnumber the civilians.", false, null);
+          return;
+        }
+        enterDiscussion(
+          `${impAlive} imposter${impAlive === 1 ? "" : "s"} and ${civAlive} civilian${civAlive === 1 ? "" : "s"} still in play.`,
+        );
       };
 
       return {
@@ -296,7 +326,10 @@ export const useGameStore = create<GameStore>()(
           const state = get();
           const roster = state.players.map((p) => p.id);
           const roles = assignRoles(roster, settings.imposterCount, settings.mrWhite);
-          const total = timerFor(settings, difficulty);
+          // A civilian always speaks first. The pick is uniformly random (crypto RNG)
+          // over civilians only, so an imposter can never be chosen.
+          const civilians = roster.filter((id) => roles[id] === "civilian");
+          const starterId = civilians[randomIndex(civilians.length)];
           const entry: HistoryEntry = {
             pairId: pair.id,
             civilian: pair.civilian,
@@ -314,15 +347,10 @@ export const useGameStore = create<GameStore>()(
             roles,
             aliveIds: [...roster],
             revealCursor: 0,
-            timer: { total, remaining: total, running: false, endsAt: null },
-            voteStage: 1,
-            candidates: [],
-            voterCursor: 0,
-            votes: {},
-            voteHistory: [],
+            starterId,
+            starterAcknowledged: false,
             eliminations: [],
-            lastVote: null,
-            guessPlayerId: null,
+            guesserIds: [],
             passTarget: roster[0],
             passNext: "REVEAL",
             outcome: null,
@@ -345,8 +373,7 @@ export const useGameStore = create<GameStore>()(
         beginPass: () => {
           const r = get().round;
           if (!r || get().phase !== "PASS_DEVICE") return;
-          const next = r.passNext === "VOTING" ? "VOTING" : "REVEAL";
-          set({ phase: next, round: { ...r, passNext: null } });
+          set({ phase: "REVEAL", round: { ...r, passNext: null } });
         },
 
         finishReveal: () => {
@@ -363,158 +390,65 @@ export const useGameStore = create<GameStore>()(
           enterDiscussion(null);
         },
 
-        timerStart: () => {
+        acknowledgeStarter: () => {
           const r = get().round;
-          if (!r || get().phase !== "DISCUSSION" || r.timer.running || r.timer.remaining <= 0) return;
-          set({
-            round: { ...r, timer: { ...r.timer, running: true, endsAt: Date.now() + r.timer.remaining * 1000 } },
-          });
-        },
-        timerPause: () => {
-          const r = get().round;
-          if (!r || !r.timer.running) return;
-          const remaining = Math.max(0, ((r.timer.endsAt ?? Date.now()) - Date.now()) / 1000);
-          set({ round: { ...r, timer: { ...r.timer, running: false, endsAt: null, remaining } } });
-        },
-        timerReset: () => {
-          const r = get().round;
-          if (!r || get().phase !== "DISCUSSION") return;
-          set({ round: { ...r, timer: { ...r.timer, running: false, endsAt: null, remaining: r.timer.total } } });
-        },
-        timerExpire: () => {
-          const r = get().round;
-          if (!r || get().phase !== "DISCUSSION" || !r.timer.running) return;
-          if ((r.timer.endsAt ?? 0) > Date.now()) return;
-          set({ round: { ...r, timer: { ...r.timer, running: false, endsAt: null, remaining: 0 } } });
-          get().callVote();
+          if (!r || get().phase !== "DISCUSSION" || r.starterAcknowledged) return;
+          set({ round: { ...r, starterAcknowledged: true } });
         },
 
         callVote: () => {
           const r = get().round;
           if (!r || get().phase !== "DISCUSSION") return;
-          set({
-            phase: "PASS_DEVICE",
-            round: {
-              ...r,
-              timer: { ...r.timer, running: false, endsAt: null },
-              voteStage: 1,
-              candidates: [...r.aliveIds],
-              voterCursor: 0,
-              votes: {},
-              lastVote: null,
-              passTarget: r.aliveIds[0],
-              passNext: "VOTING",
-            },
-          });
+          set({ phase: "VOTING" });
         },
 
-        castVote: (targetId) => {
+        cancelVote: () => {
           const r = get().round;
           if (!r || get().phase !== "VOTING") return;
-          const voterId = r.aliveIds[r.voterCursor];
-          if (!voterId || voterId in r.votes) return; // one vote per active player
-          if (targetId === voterId) return; // no self-votes
-          if (!r.candidates.includes(targetId) || !r.aliveIds.includes(targetId)) return;
-
-          const votes = { ...r.votes, [voterId]: targetId };
-          const cursor = r.voterCursor + 1;
-          if (cursor < r.aliveIds.length) {
-            set({
-              phase: "PASS_DEVICE",
-              round: { ...r, votes, voterCursor: cursor, passTarget: r.aliveIds[cursor], passNext: "VOTING" },
-            });
-            return;
-          }
-          const tally = tallyVotes(votes, r.candidates);
-          const record: VoteRecord = {
-            stage: r.voteStage,
-            votes,
-            tally: tally.tally,
-            eliminatedId: tally.eliminatedId,
-            tie: tally.tie,
-            candidates: r.candidates,
-          };
-          set({
-            phase: "VOTE_RESULTS",
-            round: {
-              ...r,
-              votes,
-              voterCursor: r.aliveIds.length,
-              voteHistory: [...r.voteHistory, record],
-              lastVote: record,
-              passTarget: null,
-              passNext: null,
-            },
-          });
+          enterDiscussion(null);
         },
 
-        startRevote: () => {
+        groupVote: (targetId) => {
           const r = get().round;
-          const last = r?.lastVote;
-          if (!r || !last || get().phase !== "VOTE_RESULTS" || !last.tie || r.voteStage !== 1) return;
-          const max = Math.max(...Object.values(last.tally));
-          const tied = last.candidates.filter((c) => last.tally[c] === max);
-          set({
-            phase: "PASS_DEVICE",
-            round: {
-              ...r,
-              voteStage: 2,
-              candidates: tied,
-              voterCursor: 0,
-              votes: {},
-              passTarget: r.aliveIds[0],
-              passNext: "VOTING",
-            },
-          });
-        },
-
-        continueFromVoteResults: () => {
-          const r = get().round;
-          if (!r || get().phase !== "VOTE_RESULTS" || !r.lastVote) return;
-          const last = r.lastVote;
-          if (last.tie && r.voteStage === 1) {
-            get().startRevote();
-            return;
-          }
-          if (!last.eliminatedId) {
-            // A second tie: nobody is eliminated and the discussion resumes.
-            enterDiscussion("The vote tied twice. Nobody was eliminated.");
-            return;
-          }
-          const eliminatedId = last.eliminatedId;
-          const role = r.roles[eliminatedId];
-          const voterIds = Object.entries(last.votes)
-            .filter(([, target]) => target === eliminatedId)
-            .map(([voter]) => voter);
+          if (!r || get().phase !== "VOTING") return;
+          if (!r.aliveIds.includes(targetId)) return;
+          const role = r.roles[targetId];
           const updated: RoundState = {
             ...r,
-            eliminations: [...r.eliminations, { playerId: eliminatedId, role, voterIds }],
-            aliveIds: r.aliveIds.filter((id) => id !== eliminatedId),
+            eliminations: [...r.eliminations, { playerId: targetId, role }],
+            aliveIds: r.aliveIds.filter((id) => id !== targetId),
           };
-          set({ round: updated });
-          const canGuess = role === "imposter" || (role === "mrwhite" && get().settings.mrWhiteGuess);
-          if (canGuess) {
-            set({ phase: "WORD_GUESS", round: { ...updated, guessPlayerId: eliminatedId } });
-            return;
-          }
+          set({ phase: "VOTE_RESULTS", round: updated });
+        },
+
+        continueFromVerdict: () => {
+          const r = get().round;
+          if (!r || get().phase !== "VOTE_RESULTS") return;
           resolveAfterElimination();
         },
 
         submitGuess: (text) => {
           const r = get().round;
-          if (!r || get().phase !== "WORD_GUESS" || !r.guessPlayerId) return;
+          if (!r || get().phase !== "WORD_GUESS") return;
           const guess = text.trim().slice(0, 40);
           if (guess && isGuessCorrect(guess, r.pair.civilian)) {
-            finishRound("imposters", "An eliminated imposter named the civilian word.", true, guess);
+            finishRound("imposters", "The imposters were cornered — and still named the civilian word.", true, guess);
             return;
           }
-          set({ round: { ...r, guessPlayerId: null } });
-          resolveAfterElimination();
+          finishRound(
+            "civilians",
+            guess
+              ? "Every imposter was voted out, and the final guess missed."
+              : "Every imposter was voted out, and they conceded the round.",
+            false,
+            guess || null,
+          );
         },
       };
     },
     {
       name: STORE_KEY,
+      version: 2,
       storage: createJSONStorage(() => localStorage),
       partialize: (state) => ({
         phase: state.phase,
@@ -524,23 +458,18 @@ export const useGameStore = create<GameStore>()(
         session: state.session,
         round: state.round,
       }),
+      migrate: (persisted) => migratePersisted(persisted),
       onRehydrateStorage: () => (state) => {
         if (!state) return;
-        // Refresh safety: never resume a running timer, never show a secret card straight away.
+        // Refresh safety: never resume straight onto a secret card.
         useGameStore.setState((current) => {
           let phase = current.phase;
           let round = current.round;
           const menuPhase = phase === "HOME" || phase === "SETUP" || phase === "LEADERBOARD";
           if (!round && !menuPhase) phase = "HOME";
-          if (round) {
-            if (round.timer.running) {
-              const remaining = Math.max(0, ((round.timer.endsAt ?? Date.now()) - Date.now()) / 1000);
-              round = { ...round, timer: { ...round.timer, running: false, endsAt: null, remaining } };
-            }
-            if (phase === "REVEAL") {
-              phase = "PASS_DEVICE";
-              round = { ...round, passTarget: round.roster[round.revealCursor], passNext: "REVEAL" };
-            }
+          if (round && phase === "REVEAL") {
+            phase = "PASS_DEVICE";
+            round = { ...round, passTarget: round.roster[round.revealCursor], passNext: "REVEAL" };
           }
           return { phase, round };
         });
@@ -549,5 +478,4 @@ export const useGameStore = create<GameStore>()(
   ),
 );
 
-export const difficultyMeta = (d: Difficulty) => DIFFICULTY_META[d];
 export { isImposterTeam };

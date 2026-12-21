@@ -9,9 +9,9 @@ import { Landing } from "./Landing";
 import { PlayerSetup } from "./PlayerSetup";
 import { PassDeviceScreen } from "./PassDeviceScreen";
 import { SecretRevealCard } from "./SecretRevealCard";
-import { DiscussionTimer } from "./DiscussionTimer";
-import { VotingGrid } from "./VotingGrid";
-import { ResultsPanel } from "./ResultsPanel";
+import { DiscussionScreen } from "./DiscussionScreen";
+import { GroupVoteScreen } from "./GroupVoteScreen";
+import { VerdictScreen } from "./VerdictScreen";
 import { WordGuess } from "./WordGuess";
 import { Victory } from "./Victory";
 import { Leaderboard } from "./Leaderboard";
@@ -24,7 +24,8 @@ const MENU_PHASES = ["HOME", "SETUP", "LEADERBOARD"] as const;
 
 /** Routes every phase to its screen and owns global shortcuts (Escape pause). */
 export function GameShell() {
-  const [ready, setReady] = useState(true);
+  const [ready, setReady] = useState(false);
+  useEffect(() => setReady(true), []);
 
   const phase = useGameStore((s) => s.phase);
   const round = useGameStore((s) => s.round);
@@ -33,7 +34,6 @@ export function GameShell() {
   const setUi = useGameStore((s) => s.setUi);
   const goHome = useGameStore((s) => s.goHome);
   const quitRound = useGameStore((s) => s.quitRound);
-  const timerPause = useGameStore((s) => s.timerPause);
   const beginPass = useGameStore((s) => s.beginPass);
   const finishReveal = useGameStore((s) => s.finishReveal);
 
@@ -54,25 +54,6 @@ export function GameShell() {
     return () => window.removeEventListener("keydown", onKey);
   }, [setUi]);
 
-  // Pausing during discussion stops the clock.
-  useEffect(() => {
-    if (pauseOpen && phase === "DISCUSSION") timerPause();
-  }, [pauseOpen, phase, timerPause]);
-
-  // Warn before closing/refreshing during active gameplay
-  useEffect(() => {
-    const shouldWarn = inRound && phase !== "ROUND_RESULTS";
-    if (!shouldWarn) return;
-
-    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = ""; // Required for Chrome
-    };
-
-    window.addEventListener("beforeunload", handleBeforeUnload);
-    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
-  }, [inRound, phase]);
-
   if (!ready) {
     return (
       <div
@@ -89,11 +70,15 @@ export function GameShell() {
     if (!round) return phase;
     switch (phase) {
       case "PASS_DEVICE":
-        return `pass-${round.passNext ?? "x"}-${round.passTarget ?? ""}-${round.revealCursor}-${round.voterCursor}-${round.voteStage}`;
+        return `pass-${round.revealCursor}`;
       case "REVEAL":
         return `reveal-${round.revealCursor}`;
       case "VOTING":
-        return `vote-${round.voterCursor}-${round.voteStage}`;
+        return `vote-${round.eliminations.length}`;
+      case "VOTE_RESULTS":
+        return `verdict-${round.eliminations.length}`;
+      case "DISCUSSION":
+        return `discussion-${round.number}-${round.eliminations.length}`;
       default:
         return phase;
     }
@@ -107,21 +92,14 @@ export function GameShell() {
     if (phase === "LEADERBOARD") return <Leaderboard />;
     if (!round) return <Landing />;
     switch (phase) {
-      case "PASS_DEVICE": {
-        const isVote = round.passNext === "VOTING";
-        const holder = name(round.passTarget);
-        const eyebrow = isVote
-          ? `Vote · ${Math.min(round.voterCursor + 1, round.aliveIds.length)} of ${round.aliveIds.length} · Round ${String(round.number).padStart(2, "0")}`
-          : `Round ${String(round.number).padStart(2, "0")} · Secret card ${round.revealCursor + 1} of ${round.roster.length}`;
+      case "PASS_DEVICE":
         return (
           <PassDeviceScreen
-            name={holder}
-            eyebrow={eyebrow}
-            kind={isVote ? "vote" : "reveal"}
+            name={name(round.passTarget)}
+            eyebrow={`Round ${String(round.number).padStart(2, "0")} · Secret card ${round.revealCursor + 1} of ${round.roster.length}`}
             onContinue={beginPass}
           />
         );
-      }
       case "REVEAL": {
         const id = round.roster[round.revealCursor];
         const secret = secretFor(round.roles[id], round.pair, round.difficulty);
@@ -140,11 +118,11 @@ export function GameShell() {
         );
       }
       case "DISCUSSION":
-        return <DiscussionTimer />;
+        return <DiscussionScreen />;
       case "VOTING":
-        return <VotingGrid />;
+        return <GroupVoteScreen />;
       case "VOTE_RESULTS":
-        return <ResultsPanel />;
+        return <VerdictScreen />;
       case "WORD_GUESS":
         return <WordGuess />;
       case "ROUND_RESULTS":
@@ -194,9 +172,7 @@ export function GameShell() {
         >
           <div className="flex flex-col gap-4">
             <p className="text-[15px] leading-relaxed text-paper-dim">
-              {phase === "DISCUSSION"
-                ? "The clock is stopped. Resume when the table is ready."
-                : "Nothing is lost. Secret cards and ballots stay where they are."}
+              Nothing is lost. Secret cards and the group vote stay exactly where they are.
             </p>
             <Button variant="lime" size="xl" block onClick={() => setUi({ pauseOpen: false })}>
               <Play size={18} fill="currentColor" /> Resume

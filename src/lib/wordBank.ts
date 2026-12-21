@@ -126,9 +126,9 @@ export const WORD_BANK: WordPair[] = ROWS.map(([civilian, imposter, category, hi
   source: "bank" as const,
 }));
 
-export const DIFFICULTY_META: Record<Difficulty, { label: string; name: string; timer: number; blurb: string }> = {
-  1: { label: "LEVEL 01", name: "EASY", timer: 180, blurb: "Distinct related words. Imposter sees the category." },
-  2: { label: "LEVEL 02", name: "MEDIUM", timer: 120, blurb: "Closely related concepts. No category hint." },
-  3: { label: "LEVEL 03", name: "HARD", timer: 90, blurb: "Overlapping concepts. Mr. White mode unlocks." },
-  4: { label: "LEVEL 04", name: "CHAOS", timer: 60, blurb: "Razor-thin distinctions. Vote counts are hidden." },
+export const DIFFICULTY_META: Record<Difficulty, { label: string; name: string; blurb: string }> = {
+  1: { label: "LEVEL 01", name: "EASY", blurb: "Distinct related words. The imposter sees the category." },
+  2: { label: "LEVEL 02", name: "MEDIUM", blurb: "Closely related concepts. No category hint." },
+  3: { label: "LEVEL 03", name: "HARD", blurb: "Overlapping concepts. Mr. White mode unlocks." },
+  4: { label: "LEVEL 04", name: "CHAOS", blurb: "Razor-thin distinctions. Trust nothing." },
 };

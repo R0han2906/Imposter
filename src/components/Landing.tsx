@@ -9,9 +9,9 @@ import { DIFFICULTY_META, WORD_BANK } from "@/lib/wordBank";
 
 const STEPS = [
   ["Pass", "Each player privately holds the device and sees one secret word."],
-  ["Describe", "Everyone speaks in turn. Civilians share the word, imposters must blend in."],
-  ["Vote", "Vote in secret, then the table reveals who was voted out and what they were."],
-  ["Survive", "An eliminated imposter may still steal the win with one final guess."],
+  ["Speak", "A random civilian opens. Describe your word — never say it."],
+  ["Vote", "The table votes together, out loud, and points at one suspect."],
+  ["Corner", "Found every imposter? They still share one final guess to steal the round."],
 ];
 
 export function Landing() {
